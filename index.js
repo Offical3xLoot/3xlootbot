@@ -1400,6 +1400,37 @@ async function sendWeeklyTraderDigestIfDue() {
   saveState();
 }
 
+// Serialize channel renames and coalesce pending status changes.
+const traderRenameJobs = new Map();
+function queueTraderChannelRename(channel, desiredName) {
+  let job = traderRenameJobs.get(channel.id);
+  if (job) {
+    job.desiredName = desiredName;
+    return;
+  }
+  if (channel.name === desiredName) return;
+  job = { desiredName };
+  traderRenameJobs.set(channel.id, job);
+  void (async () => {
+    try {
+      let currentName = channel.name;
+      while (currentName !== job.desiredName) {
+        const nextName = job.desiredName;
+        await channel.setName(nextName, "Trader status command used");
+        currentName = nextName;
+      }
+    } catch (err) {
+      console.error("[TRADER CHANNEL RENAME]", channel.id, err);
+      await channel.send({
+        content: "Trader session changes were saved, but the status channel could not be renamed. Check the bot logs and Manage Channels permission, then retry the status command.",
+        allowedMentions: { parse: [] },
+      }).catch(() => null);
+    } finally {
+      traderRenameJobs.delete(channel.id);
+    }
+  })();
+}
+
 async function setTraderStatusChannelName(guild, desiredName) {
   const channel = await guild.channels.fetch(TRADER_STATUS_CHANNEL_ID).catch(() => null);
 
@@ -1422,9 +1453,7 @@ async function setTraderStatusChannelName(guild, desiredName) {
     };
   }
 
-  if (channel.name !== desiredName) {
-    await channel.setName(desiredName, "Trader status command used");
-  }
+  queueTraderChannelRename(channel, desiredName);
 
   return {
     ok: true,
@@ -1540,7 +1569,7 @@ async function handleTraderStatusCommand(message, commandText = message.content)
       await status.channel.send(`${rolePing}<@${message.author.id}> opened trader at <t:${openedAtUnix}:t>`);
 
       if (message.channel.id !== status.channel.id) {
-        await message.reply("Trader status set to online.");
+        await message.reply("Trader session opened. The channel name will update when Discord allows the queued rename.");
       }
 
       return true;
@@ -1572,7 +1601,7 @@ async function handleTraderStatusCommand(message, commandText = message.content)
       await status.channel.send(`**${displayName}** is on trader break.${timeText}${stillOnlineText}`);
 
       if (message.channel.id !== status.channel.id) {
-        await message.reply("Trader break logged.");
+        await message.reply("Trader break logged. The channel name will update when Discord allows the queued rename.");
       }
 
       return true;
@@ -1604,7 +1633,7 @@ async function handleTraderStatusCommand(message, commandText = message.content)
       await status.channel.send(`**${displayName}** closed trader.${timeText}${stillOnlineText}`);
 
       if (message.channel.id !== status.channel.id) {
-        await message.reply("Trader close logged.");
+        await message.reply("Trader close logged. The channel name will update when Discord allows the queued rename.");
       }
 
       return true;
@@ -1940,9 +1969,7 @@ async function setTraderStatusChannelNameNasdara(guild, desiredName) {
     };
   }
 
-  if (channel.name !== desiredName) {
-    await channel.setName(desiredName, "Trader status command used");
-  }
+  queueTraderChannelRename(channel, desiredName);
 
   return {
     ok: true,
@@ -2058,7 +2085,7 @@ async function handleTraderStatusCommandNasdara(message, commandText = message.c
       await status.channel.send(`${rolePing}<@${message.author.id}> opened trader at <t:${openedAtUnix}:t>`);
 
       if (message.channel.id !== status.channel.id) {
-        await message.reply("Trader status set to online.");
+        await message.reply("Trader session opened. The channel name will update when Discord allows the queued rename.");
       }
 
       return true;
@@ -2090,7 +2117,7 @@ async function handleTraderStatusCommandNasdara(message, commandText = message.c
       await status.channel.send(`**${displayName}** is on trader break.${timeText}${stillOnlineText}`);
 
       if (message.channel.id !== status.channel.id) {
-        await message.reply("Trader break logged.");
+        await message.reply("Trader break logged. The channel name will update when Discord allows the queued rename.");
       }
 
       return true;
@@ -2122,7 +2149,7 @@ async function handleTraderStatusCommandNasdara(message, commandText = message.c
       await status.channel.send(`**${displayName}** closed trader.${timeText}${stillOnlineText}`);
 
       if (message.channel.id !== status.channel.id) {
-        await message.reply("Trader close logged.");
+        await message.reply("Trader close logged. The channel name will update when Discord allows the queued rename.");
       }
 
       return true;
